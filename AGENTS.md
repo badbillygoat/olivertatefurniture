@@ -40,9 +40,9 @@ run `npx astro check` separately when you've touched component scripts.
 | Path | What it is |
 |---|---|
 | `src/styles/global.css` | The entire design system: CSS custom properties, reset, typography, buttons, `.section`/`.container` utilities. Start here before writing new component styles. |
-| `src/layouts/BaseLayout.astro` | Root `<html>` shell — head/meta/OG tags, Google Analytics, Header + Footer, `heroLayout`/`hideFooter`/`rawTitle`/`noindex` props. |
-| `src/components/Header.astro` | Sticky nav. Has a transparent/overlay mode (`transparent` prop) used only on the homepage hero, with scroll-triggered solid background. Phone-only details for that mode: the hamburger sits in the hero's cream gap via `--hero-menu-right` (set by index.astro), and opening the drawer adds `is-menu-open`, which fades in the solid bar (so the drawer hangs off a real header instead of floating over the photos) and returns the button to the container edge. |
-| `src/components/Footer.astro` | Dark footer, nav links. |
+| `src/layouts/BaseLayout.astro` | Root `<html>` shell — head/meta/OG tags, Google Analytics, Header + Footer, `heroLayout`/`hideFooter`/`rawTitle`/`noindex`/`ogImage` props. Also emits the canonical link and `/favicon.svg`. |
+| `src/components/Header.astro` | Sticky nav. Has a transparent/overlay mode (`transparent` prop) used only on the homepage hero, with scroll-triggered solid background. Phone-only details for that mode: the hamburger sits in the hero's cream gap via `--hero-menu-right` (set by index.astro), and opening the drawer adds `is-menu-open`, which fades in the solid bar (so the drawer hangs off a real header instead of floating over the photos) and returns the button to the container edge. The logo markup is always rendered; CSS hides it in transparent mode (the zipper wordmark stands in for it) and fades it into the bar along with the drawer, in the same position it holds on every other page. |
+| `src/components/Footer.astro` | Brown bar holding a single `© <year>` line — no nav links. Hidden on the homepage via BaseLayout `hideFooter`. |
 | `Projects/Current Portfolio/<slug>/` | One folder per live portfolio piece: its `.md` file + all its photos. Shown on the homepage, `/portfolio`, and `/archive`. |
 | `Projects/Archive/<slug>/` | Same layout, for archived pieces — shown only on `/archive`. **Folder location is the only archive switch** (there is no `archived` frontmatter field). |
 | `src/content/config.ts` | Zod schema for portfolio projects — **the source of truth** for what fields a project can have. Also defines the `glob` loader that reads `Projects/`, sets each entry's id to its folder name, and fails the build on a misplaced `.md` or duplicate folder name. |
@@ -55,6 +55,7 @@ run `npx astro check` separately when you've touched component scripts.
 | `src/pages/about.astro` | Bio page. |
 | `src/pages/contact.astro` | Contact form — client-side validated, submits to **Formspree** (`https://formspree.io/f/xdawnyoo`). No server code in this repo. |
 | `public/logos/` | Brand SVG logos (regular + bold weight, black + white). |
+| `public/images/` | `profile_photo.jpg`, used by the About page. The three `placeholder-*.svg` files are unused leftovers. |
 | `public/CNAME` | GitHub Pages custom domain config — don't remove. |
 
 ## Content model — adding/editing a portfolio project
@@ -151,12 +152,21 @@ since it's the kind of thing that gets tweaked without a doc update.
   change, run `npm run dev` and actually look at the page (desktop + mobile
   width, since several components — header nav, portfolio card-vs-modal click
   behavior — branch on viewport width). A clean build does not mean the page
-  looks right.
+  looks right. Headless Chrome will not lay out narrower than ~500px, so
+  capture phone widths through a local wrapper page holding an `<iframe>` of
+  the exact width, not a narrow `--window-size`. To capture a state that needs
+  a tap (the phone drawer open), copy the built page to `dist/_t-*.html` with
+  the state forced into the markup, screenshot it, then delete the copy.
 - **Treat `.astro/` and `dist/` as disposable build output** (both
   gitignored) — never hand-edit generated files there.
 - **Confirm before anything that touches deployment or DNS**: changes to
   `.github/workflows/deploy.yml`, `public/CNAME`, or `astro.config.mjs`'s
   `site` field affect the live domain.
+- **Verifying a deploy**: the `gh` CLI is not installed on the owner machine.
+  Watch the run through the public Actions API
+  (`api.github.com/repos/badbillygoat/olivertatefurniture/actions/runs?branch=main`)
+  and confirm the result by fetching olivertatefurniture.com with a
+  cache-busting query string. A push to `main` goes live in about 1.5-3 minutes.
 - **Update this file** when you change something a future agent would need
   to know to avoid re-discovering it the hard way: a new page/section, a
   schema field added/removed, a new external service wired in (forms,
