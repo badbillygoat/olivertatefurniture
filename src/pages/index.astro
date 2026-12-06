@@ -290,6 +290,139 @@ const year = new Date().getFullYear();
 })();
 </script>
 
+
+<!-- Phones/tablets only: let a finger throw each carousel, with momentum that
+     fades back into the default drift. The two sides are independent. Desktop
+     never gets this — it keeps the pure-CSS animation in the styles below. -->
+<script>
+(function () {
+  const hero   = document.querySelector('.hero-zipper') as HTMLElement | null;
+  const lTrack = document.querySelector('.zipper-panel--left .panel-track') as HTMLElement | null;
+  const rTrack = document.querySelector('.zipper-panel--right .panel-track') as HTMLElement | null;
+  const lPanel = document.querySelector('.zipper-panel--left') as HTMLElement | null;
+  const rPanel = document.querySelector('.zipper-panel--right') as HTMLElement | null;
+  if (!hero || !lTrack || !rTrack || !lPanel || !rPanel) return;
+  const root = hero;   // alias, so the null check still holds inside syncMode below
+
+  const DECAY     = 325;    // ms — a flick fades back to the default pace in ~1s
+  const TAP_PX    = 8;      // less finger travel than this is a tap, not a swipe
+  const MAX_EXTRA = 0.003;  // speed cap, in image-sets per ms
+
+  // Position is held as p: progress through ONE image set, 0..1, so it survives
+  // images loading and screen rotation without jumping. dur values MUST match
+  // the CSS animation durations below, and p starts at 0.5 on the right to match
+  // its negative animation-delay — that is what keeps the two sides out of sync.
+  const tracks = [
+    { el: lTrack, panel: lPanel, dur: 156500, p: 0,
+      setH: 0, extra: 0, dragging: false, lastY: 0, lastT: 0, vel: 0, moved: 0, suppress: false },
+    { el: rTrack, panel: rPanel, dur: 191300, p: 0.5,
+      setH: 0, extra: 0, dragging: false, lastY: 0, lastT: 0, vel: 0, moved: 0, suppress: false },
+  ];
+
+  let enabled = false;
+  let raf = 0;
+  let last = 0;
+
+  function wrap(p: number) { return ((p % 1) + 1) % 1; }
+
+  function measure() {
+    // Two identical image sets are stacked, so one set is half the track.
+    for (const t of tracks) t.setH = t.el.scrollHeight / 2;
+  }
+
+  function frame(now: number) {
+    const dt = Math.min(now - last, 50);   // clamp, so a backgrounded tab cannot lurch
+    last = now;
+    for (const t of tracks) {
+      if (t.setH <= 0 || t.dragging) continue;   // a dragging track follows the finger instead
+      t.p = wrap(t.p + (1 / t.dur + t.extra) * dt);
+      t.extra *= Math.exp(-dt / DECAY);
+      if (Math.abs(t.extra) < 1e-8) t.extra = 0;
+      t.el.style.transform = 'translateY(' + (-t.p * t.setH).toFixed(2) + 'px)';
+    }
+    raf = requestAnimationFrame(frame);
+  }
+
+  for (const t of tracks) {
+    t.panel.addEventListener('touchstart', (e) => {
+      if (!enabled) return;
+      t.dragging = true;
+      t.extra = 0;
+      t.vel = 0;
+      t.moved = 0;
+      t.lastY = e.touches[0].clientY;
+      t.lastT = performance.now();
+    }, { passive: true });
+
+    t.panel.addEventListener('touchmove', (e) => {
+      if (!enabled || !t.dragging) return;
+      const now = performance.now();
+      const dy  = e.touches[0].clientY - t.lastY;
+      const dt  = Math.max(now - t.lastT, 1);
+      t.lastY = e.touches[0].clientY;
+      t.lastT = now;
+      t.moved += Math.abs(dy);
+      if (t.setH > 0) {
+        // Finger up = same direction as the drift; finger down rewinds.
+        t.p = wrap(t.p - dy / t.setH);
+        t.vel = t.vel * 0.3 + (-dy / t.setH / dt) * 0.7;
+        t.el.style.transform = 'translateY(' + (-t.p * t.setH).toFixed(2) + 'px)';
+      }
+      if (t.moved > TAP_PX) e.preventDefault();   // past a tap, this gesture is ours
+    }, { passive: false });
+
+    const release = () => {
+      if (!enabled || !t.dragging) return;
+      t.dragging = false;
+      if (t.moved <= TAP_PX) return;              // a tap: let the link through untouched
+      // Carry the finger's speed, then let it decay to the default drift.
+      const extra = t.vel - 1 / t.dur;
+      t.extra = Math.max(-MAX_EXTRA, Math.min(MAX_EXTRA, extra));
+      t.suppress = true;
+      window.setTimeout(() => { t.suppress = false; }, 400);
+    };
+    t.panel.addEventListener('touchend', release);
+    t.panel.addEventListener('touchcancel', release);
+
+    // A swipe must not open whichever piece it happened to finish on.
+    t.panel.addEventListener('click', (e) => {
+      if (!t.suppress) return;
+      t.suppress = false;
+      e.preventDefault();
+      e.stopPropagation();
+    }, true);
+  }
+
+  function syncMode() {
+    const on = window.matchMedia('(pointer: coarse)').matches && window.innerWidth <= 900;
+    if (on === enabled) return;
+    enabled = on;
+    root.classList.toggle('is-swipe', on);
+    if (on) {
+      measure();
+      last = performance.now();
+      raf = requestAnimationFrame(frame);
+    } else {
+      cancelAnimationFrame(raf);
+      raf = 0;
+      for (const t of tracks) {
+        t.el.style.transform = '';   // hand the drift back to the CSS animation
+        t.extra = 0;
+        t.dragging = false;
+      }
+    }
+  }
+
+  syncMode();
+  measure();
+  window.addEventListener('resize', () => { measure(); syncMode(); }, { passive: true });
+  window.addEventListener('load', measure);
+  if (typeof ResizeObserver !== 'undefined') {
+    const ro = new ResizeObserver(measure);   // photos finishing loading change the height
+    for (const t of tracks) ro.observe(t.el);
+  }
+})();
+</script>
 </BaseLayout>
 
 <style>
@@ -508,5 +641,20 @@ const year = new Date().getFullYear();
   .wm-furniture {
     font-size: clamp(0.75rem, 4vw, 1.3rem);
   }
+}
+
+/* ---- Mobile swipe mode ----
+   On touch screens up to 900px the inline script drives both tracks so a finger
+   can throw them; the CSS drift above is switched off to avoid fighting it. The
+   script keeps the same speeds, so the pace is unchanged. Desktop never gets
+   this class. */
+.hero-zipper.is-swipe .panel-track {
+  animation: none;
+}
+
+/* The script handles vertical gestures itself — the browser must not also pan
+   or bounce the page underneath. Pinch-zoom is left alone. */
+.hero-zipper.is-swipe .zipper-panel {
+  touch-action: pinch-zoom;
 }
 </style>
